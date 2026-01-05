@@ -14,6 +14,7 @@
 
         /* --- 動畫定義 --- */
         @keyframes breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+        /* 左右搖動動畫 (餵食) */
         @keyframes sway { 
             0% { transform: rotate(0deg) scale(1); } 
             25% { transform: rotate(15deg) scale(1.1); } 
@@ -21,15 +22,29 @@
             75% { transform: rotate(-15deg) scale(1.1); } 
             100% { transform: rotate(0deg) scale(1); } 
         }
+        /* 升級慶祝動畫 */
+        @keyframes levelUpPop {
+            0% { transform: scale(1) rotate(0deg); }
+            50% { transform: scale(1.5) rotate(360deg); filter: brightness(1.5); }
+            100% { transform: scale(1) rotate(360deg); }
+        }
+        /* 文字上浮消失動畫 */
+        @keyframes floatUpFade {
+            0% { transform: translateY(0); opacity: 1; }
+            100% { transform: translateY(-30px); opacity: 0; }
+        }
         @keyframes shiver { 0% { transform: translate(1px, 1px) rotate(0deg); } 20% { transform: translate(-3px, 0px) rotate(1deg); } 40% { transform: translate(1px, -1px) rotate(1deg); } 60% { transform: translate(-3px, 1px) rotate(0deg); } 80% { transform: translate(-1px, -1px) rotate(1deg); } 100% { transform: translate(1px, -2px) rotate(-1deg); } }
         @keyframes goldenShine { 0%, 100% { filter: drop-shadow(0 0 5px gold) brightness(1) sepia(1) saturate(5); } 50% { filter: drop-shadow(0 0 20px yellow) brightness(1.2) sepia(1) saturate(8); } }
         @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
 
         .pet-idle { animation: breathe 3s infinite ease-in-out; }
         .pet-sway { animation: sway 0.6s ease-in-out infinite; }
+        .pet-levelup { animation: levelUpPop 1s ease-in-out; }
         .pet-dying { animation: shiver 0.5s infinite; filter: grayscale(0.8); }
         .pet-golden { animation: goldenShine 2s infinite ease-in-out; }
         .status-float { animation: float 2s infinite ease-in-out; }
+        
+        .float-anim { animation: floatUpFade 1s ease-out forwards; }
 
         /* --- 頁面切換 --- */
         .hidden-section { display: none; opacity: 0; transform: scale(0.95); transition: opacity 0.3s, transform 0.3s; }
@@ -80,7 +95,7 @@
     <!-- 4. 設定 Modal -->
     <div id="api-modal" class="fixed inset-0 bg-black/50 z-[60] flex items-center justify-center p-4 hidden">
         <div class="bg-white rounded-xl p-6 w-full max-w-sm shadow-2xl">
-            <h3 class="text-lg font-bold mb-4 border-b pb-2"⚙️ 系統設定</h3>
+            <h3 class="text-lg font-bold mb-4 border-b pb-2">⚙️ 系統設定</h3>
             <div class="mb-4">
                 <label class="block text-sm font-bold text-gray-700 mb-1">Google Maps API Key (選填)</label>
                 <input type="text" id="api-key-input" placeholder="AIzaSy..." class="w-full border p-2 rounded text-sm font-mono bg-gray-50 focus:ring-2 focus:ring-blue-500 focus:outline-none">
@@ -99,6 +114,13 @@
         <div><h4 class="font-bold" id="toast-title">通知</h4><p class="text-sm text-gray-600" id="toast-message">內容</p></div>
     </div>
 
+    <!-- 升級特效浮層 -->
+    <div id="levelup-overlay" class="fixed inset-0 pointer-events-none flex items-center justify-center z-[80] hidden">
+        <div class="text-6xl font-black text-yellow-400 drop-shadow-[0_5px_5px_rgba(0,0,0,0.5)] animate-bounce stroke-black" style="-webkit-text-stroke: 2px black;">
+            LEVEL UP!
+        </div>
+    </div>
+
     <!-- ==================== 主畫面：寵物家 (View 1) ==================== -->
     <div id="view-pet-home" class="active-section flex-col w-full max-w-md h-screen relative bg-white shadow-2xl overflow-hidden">
         <!-- 頂部資訊 -->
@@ -107,10 +129,14 @@
                 <div id="clock-display" class="text-3xl font-bold text-slate-700 tracking-wider font-[Orbitron]">12:00:00</div>
                 <div class="text-xs text-gray-400 mt-1" id="date-display">2026/01/01</div>
             </div>
-            <button onclick="window.feedPet()" class="group flex items-center bg-orange-100 border-2 border-orange-200 px-3 py-1.5 rounded-full active:scale-95 shadow-sm">
-                <span class="text-2xl mr-2">🥡</span>
-                <div class="flex flex-col items-start"><span class="text-[10px] text-orange-600 font-bold">Feeds</span><span id="feed-count-display" class="text-lg font-bold text-orange-800 leading-none">0</span></div>
-            </button>
+            <div class="relative">
+                <button onclick="window.feedPet()" id="feed-btn" class="group flex items-center bg-orange-100 border-2 border-orange-200 px-3 py-1.5 rounded-full active:scale-95 shadow-sm transition-transform">
+                    <span class="text-2xl mr-2">🥡</span>
+                    <div class="flex flex-col items-start"><span class="text-[10px] text-orange-600 font-bold">Feeds</span><span id="feed-count-display" class="text-lg font-bold text-orange-800 leading-none">0</span></div>
+                </button>
+                <!-- 飼料消耗動畫容器 -->
+                <div id="feed-anim-container" class="absolute top-full right-0 w-full h-10 pointer-events-none"></div>
+            </div>
         </div>
 
         <!-- 中間寵物區 -->
@@ -129,6 +155,7 @@
             <!-- 寵物本體 -->
             <div id="pet-container" class="relative w-64 h-64 flex flex-col items-center justify-center cursor-pointer z-10" onclick="window.feedPet()">
                 <div id="pet-status-icon" class="text-4xl absolute -top-12 status-float transition-all duration-300">❤️</div>
+                <!-- 預設 emoji -->
                 <div id="pet-visual" class="text-[140px] leading-none select-none pet-idle transition-all duration-500 filter drop-shadow-2xl transform origin-bottom text-center">🥚</div>
                 <div id="pet-feedback" class="absolute -top-4 right-0 opacity-0 text-xl font-bold text-orange-500 pointer-events-none z-20 bg-white/90 px-2 py-1 rounded-lg shadow-sm">+1 XP</div>
             </div>
@@ -285,7 +312,14 @@
             
             const lvlInfo = calculateLevel(data.xp || 0);
             
-            if (lvlInfo.lvl > prevLevel && lvlInfo.lvl === 11) document.getElementById('golden-modal').classList.remove('hidden');
+            // 進化特效與升級判斷
+            if (lvlInfo.lvl > prevLevel) {
+                // 通用升級特效
+                triggerLevelUpEffect();
+                
+                // 黃金神雞特殊彈窗
+                if (lvlInfo.lvl === 11) document.getElementById('golden-modal').classList.remove('hidden');
+            }
             prevLevel = lvlInfo.lvl;
 
             document.getElementById('pet-level').innerText = lvlInfo.lvl;
@@ -314,14 +348,38 @@
             }
 
             const visual = document.getElementById('pet-visual');
-            const isAnimating = visual.classList.contains('pet-sway');
-            visual.innerText = status.emoji;
-            let animClass = status.anim;
-            if (isAnimating) animClass = 'pet-sway';
-
-            visual.className = `text-[140px] leading-none select-none transition-all duration-300 filter drop-shadow-2xl transform origin-bottom ${animClass} ${lvlInfo.cfg.scale}`;
+            const isAnimating = visual.classList.contains('pet-sway') || visual.classList.contains('pet-levelup');
+            
+            // 如果不在動畫中，更新外觀
+            if (!isAnimating) {
+                visual.innerText = status.emoji;
+                visual.className = `text-[140px] leading-none select-none transition-all duration-300 filter drop-shadow-2xl transform origin-bottom ${status.anim} ${lvlInfo.cfg.scale}`;
+            } else if (visual.classList.contains('pet-levelup')) {
+                // 升級時強制顯示新 Emoji
+                visual.innerText = status.emoji;
+            }
+            
             document.getElementById('pet-status-icon').innerText = status.icon;
             document.getElementById('pet-speech').innerText = status.speech;
+        }
+
+        // 觸發升級特效
+        function triggerLevelUpEffect() {
+            const overlay = document.getElementById('levelup-overlay');
+            const visual = document.getElementById('pet-visual');
+            
+            // 顯示全螢幕文字
+            overlay.classList.remove('hidden');
+            setTimeout(() => overlay.classList.add('hidden'), 2000);
+            
+            // 寵物動畫
+            const currentClasses = visual.className;
+            visual.className = currentClasses.replace(/pet-idle|pet-dying|pet-sway/g, 'pet-levelup');
+            
+            // 2秒後恢復
+            setTimeout(() => {
+                if (latestPetData) updatePetUI(latestPetData); // 強制刷新回正常狀態
+            }, 1000);
         }
 
         // 3. 動作：註冊
@@ -366,7 +424,8 @@
             try {
                 const snap = await getDoc(userPetRef);
                 if (snap.exists() && snap.data().feedCount > 0) {
-                    animateFeed();
+                    animateFeed(); // 播放動畫
+                    animateConsumeFeed(); // 播放 -1 浮動字
                     await setDoc(userPetRef, { feedCount: increment(-1), xp: increment(1), lastFed: Date.now() }, { merge: true });
                 } else {
                     alert("沒飼料了！快去搜尋午餐！");
@@ -383,14 +442,26 @@
             }
         };
 
+        function animateConsumeFeed() {
+            const container = document.getElementById('feed-anim-container');
+            const el = document.createElement('div');
+            el.className = 'absolute right-4 text-red-500 font-bold text-sm float-anim';
+            el.innerText = '-1 🥡';
+            container.appendChild(el);
+            setTimeout(() => el.remove(), 1000);
+        }
+
         function animateFeed() {
             const visual = document.getElementById('pet-visual');
             const feedback = document.getElementById('pet-feedback');
+            
+            // 加入左右搖擺 class，暫時覆蓋其他動畫
             visual.classList.add('pet-sway');
             visual.classList.remove('pet-idle', 'pet-dying');
             document.getElementById('pet-status-icon').innerText = '❤️';
             feedback.style.opacity = '1';
             feedback.style.transform = 'translateY(-20px)';
+            
             setTimeout(() => {
                 visual.classList.remove('pet-sway');
                 feedback.style.opacity = '0';
